@@ -204,6 +204,8 @@
     xpVal: $('xp-val'),
     xpFill: $('xp-fill'),
     btnRandomDrill: $('btn-random-drill'),
+    btnInstallPwa: $('btn-install-pwa'),
+    offlineBanner: $('offline-banner'),
     btnSound: $('btn-sound'),
     confettiCanvas: $('confetti-canvas')
   };
@@ -2031,6 +2033,10 @@
   }
 
   function createPvpRoom() {
+    if (navigator.onLine === false) {
+      showToast('الان آفلاینی! مسابقه آنلاین اینترنت می‌خواد، ولی تمام ۷۴ درس و ربات آفلاین کار می‌کنن 📡', 'error');
+      return;
+    }
     const code = generateRoomCode();
     const myName = (dom.pvpPlayerName.value || '').trim() || 'محدثه';
     let color = dom.pvpHostColor.value;
@@ -2086,6 +2092,10 @@
   }
 
   function joinPvpRoom(rawCode) {
+    if (navigator.onLine === false) {
+      showToast('الان آفلاینی! برای اتصال به اتاق دوستت اینترنت لازمه 📡', 'error');
+      return;
+    }
     const code = String(rawCode || dom.pvpJoinCode.value || '').replace(/\s+/g, '').toUpperCase();
     if (code.length < 3) {
       showToast('کد ۴ رقمی اتاق را درست وارد کن!', 'error');
@@ -2754,8 +2764,80 @@
     });
   }
 
+  // ==================== PWA INSTALL & OFFLINE SUPPORT ====================
+  let deferredInstallPrompt = null;
+
+  function setupPwa() {
+    // Register Offline-First Service Worker (works on HTTPS & localhost)
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js')
+        .then(reg => {
+          reg.update().catch(() => {});
+        })
+        .catch(() => {});
+    }
+
+    // Hide install button if already running as installed standalone app
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if (isStandalone && dom.btnInstallPwa) {
+      dom.btnInstallPwa.classList.add('hidden');
+    }
+
+    window.addEventListener('beforeinstallprompt', e => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (dom.btnInstallPwa) dom.btnInstallPwa.classList.remove('hidden');
+    });
+
+    window.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      if (dom.btnInstallPwa) dom.btnInstallPwa.classList.add('hidden');
+      showToast('اپلیکیشن «آکادمی شطرنج محدثه» نصب شد! از این به بعد آفلاین هم باز میشه 🎉', 'success');
+    });
+
+    if (dom.btnInstallPwa) {
+      dom.btnInstallPwa.addEventListener('click', async () => {
+        if (deferredInstallPrompt) {
+          deferredInstallPrompt.prompt();
+          const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+          if (choice && choice.outcome === 'accepted') {
+            deferredInstallPrompt = null;
+          }
+        } else {
+          const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+          const msg = isIos
+            ? 'در آیفون (Safari): دکمه Share (مربع با فلش بالا) را بزن و «Add to Home Screen» را انتخاب کن!'
+            : 'در منوی مرورگر (سه نقطه یا آیکون نصب در نوار آدرس) گزینه «نصب اپلیکیشن / Install App» یا «افزودن به صفحه اصلی» را بزن!';
+          setCoach({
+            mood: 'happy',
+            badge: '📲 راهنمای نصب اپلیکیشن (قابل اجرا بدون اینترنت!)',
+            message: msg,
+            tip: 'بعد از یک بار باز شدن، کل ۷۴ درس، تله‌ها، مسئله روز و ربات ۳ سطحی روی دستگاهت ذخیره میشن و حتی در قطعی کامل اینترنت یا نت ملی باز میشن!'
+          });
+          showToast('راهنمای نصب اپ در باکس GothamChess نمایش داده شد 📲', 'success');
+        }
+      });
+    }
+
+    // Live Online/Offline status indicator
+    const syncOnlineStatus = () => {
+      const offline = navigator.onLine === false;
+      if (dom.offlineBanner) dom.offlineBanner.classList.toggle('hidden', !offline);
+    };
+    window.addEventListener('online', () => {
+      syncOnlineStatus();
+      showToast('اینترنت وصل شد! بخش مسابقه آنلاین دو نفره آماده است 🌐', 'success');
+    });
+    window.addEventListener('offline', () => {
+      syncOnlineStatus();
+      showToast('حالت آفلاین فعال شد — همه درس‌ها و ربات همچنان کار می‌کنند 📡');
+    });
+    syncOnlineStatus();
+  }
+
   // ==================== BOOT ====================
   function init() {
+    setupPwa();
     // Restore theme & sound preferences
     const savedTheme = state.progress.theme || 'emerald';
     document.body.dataset.boardTheme = savedTheme;
