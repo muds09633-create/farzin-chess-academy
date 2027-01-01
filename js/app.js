@@ -57,7 +57,10 @@
     selectedSq: null,
     legalTargets: [],
     lastMove: null, // { from, to }
-    arrows: [], // [ [fromSq, toSq, color] ]
+    arrows: [], // [ [fromSq, toSq, color] ] (coach arrows)
+    userArrows: [], // [ [fromSq, toSq, color] ] (Lichess-style right-click drag arrows)
+    userCircles: [], // [ { sq, color } ] (Lichess-style right-click square rings)
+    drawingArrow: null, // { from, to, color } live drag preview
     hintSquares: null, // { from, to }
     mistakes: 0,
     stepMistakes: 0,
@@ -366,6 +369,7 @@
     state.legalTargets = [];
     state.lastMove = null;
     state.arrows = [];
+    clearUserAnnotations();
     state.hintSquares = null;
     state.mistakes = 0;
     state.stepMistakes = 0;
@@ -551,10 +555,41 @@
     updatePlayerBars();
   }
 
+  function clearUserAnnotations() {
+    state.userArrows = [];
+    state.userCircles = [];
+    state.drawingArrow = null;
+  }
+
+  function getSquareFromPointer(e) {
+    const rect = dom.chessboard.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+      return null;
+    }
+    const col = Math.min(7, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * 8)));
+    const row = Math.min(7, Math.max(0, Math.floor(((e.clientY - rect.top) / rect.height) * 8)));
+    const flip = state.orientation === 'b';
+    const fileIdx = flip ? 7 - col : col;
+    const rankIdx = flip ? 7 - row : row;
+    return idxToSq(rankIdx * 8 + fileIdx);
+  }
+
+  function getAnnotationColor(e) {
+    if (e.ctrlKey || (e.shiftKey && e.altKey)) return 'amber';
+    if (e.shiftKey) return 'red';
+    if (e.altKey) return 'blue';
+    return 'green';
+  }
+
   function renderArrows() {
     const layer = dom.arrowLayer;
     layer.innerHTML = '';
-    if (!state.arrows || state.arrows.length === 0) return;
+
+    const hasCoach = state.arrows && state.arrows.length > 0;
+    const hasUserArrows = state.userArrows && state.userArrows.length > 0;
+    const hasUserCircles = state.userCircles && state.userCircles.length > 0;
+    const hasPreview = !!state.drawingArrow;
+    if (!hasCoach && !hasUserArrows && !hasUserCircles && !hasPreview) return;
 
     const flip = state.orientation === 'b';
     const centerOf = sq => {
@@ -567,20 +602,33 @@
     };
 
     const palette = {
-      green: 'rgba(16, 185, 129, 0.85)',
-      amber: 'rgba(245, 158, 11, 0.82)',
-      red:   'rgba(244, 63, 94, 0.82)'
+      green: 'rgba(16, 185, 129, 0.86)',
+      amber: 'rgba(245, 158, 11, 0.86)',
+      red:   'rgba(244, 63, 94, 0.86)',
+      blue:  'rgba(56, 189, 248, 0.86)'
     };
 
-    for (const [fromSq, toSq, color = 'green'] of state.arrows) {
-      if (!fromSq || !toSq || fromSq === toSq) continue;
+    const drawCircle = (sq, color = 'green', opacity = 1) => {
+      const c = centerOf(sq);
+      const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      circle.setAttribute('cx', c.x);
+      circle.setAttribute('cy', c.y);
+      circle.setAttribute('r', '42');
+      circle.setAttribute('fill', 'none');
+      circle.setAttribute('stroke', palette[color] || palette.green);
+      circle.setAttribute('stroke-width', '8');
+      if (opacity < 1) circle.setAttribute('opacity', String(opacity));
+      layer.appendChild(circle);
+    };
+
+    const drawArrow = (fromSq, toSq, color = 'green', opacity = 1) => {
+      if (!fromSq || !toSq || fromSq === toSq) return;
       const a = centerOf(fromSq);
       const b = centerOf(toSq);
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy);
-      if (len < 10) continue;
-      // Shorten start and end slightly so arrowhead sits cleanly in center of target square
+      if (len < 10) return;
       const sx = a.x + (dx / len) * 18;
       const sy = a.y + (dy / len) * 18;
       const ex = b.x - (dx / len) * 24;
@@ -595,7 +643,39 @@
       line.setAttribute('stroke-width', '14');
       line.setAttribute('stroke-linecap', 'round');
       line.setAttribute('marker-end', `url(#arrow-${color in palette ? color : 'green'})`);
+      if (opacity < 1) line.setAttribute('opacity', String(opacity));
       layer.appendChild(line);
+    };
+
+    // 1. Coach arrows
+    if (hasCoach) {
+      for (const [fromSq, toSq, color = 'green'] of state.arrows) {
+        drawArrow(fromSq, toSq, color, 1);
+      }
+    }
+
+    // 2. User square circles (Lichess right-click)
+    if (hasUserCircles) {
+      for (const item of state.userCircles) {
+        drawCircle(item.sq, item.color, 1);
+      }
+    }
+
+    // 3. User drawn arrows (Lichess right-click drag)
+    if (hasUserArrows) {
+      for (const [fromSq, toSq, color = 'green'] of state.userArrows) {
+        drawArrow(fromSq, toSq, color, 1);
+      }
+    }
+
+    // 4. Live right-click drag preview
+    if (hasPreview) {
+      const { from, to, color } = state.drawingArrow;
+      if (from && to && from !== to) {
+        drawArrow(from, to, color, 0.55);
+      } else if (from) {
+        drawCircle(from, color, 0.55);
+      }
     }
   }
 
@@ -862,6 +942,7 @@
 
     state.lastMove = { from: rec.fromSq, to: rec.toSq };
     state.arrows = step.arrows || [];
+    clearUserAnnotations();
     state.hintSquares = null;
     state.stepIndex++;
     state.stepMistakes = 0;
@@ -1007,6 +1088,7 @@
     state.stepIndex = 0;
     state.lastMove = null;
     state.arrows = [];
+    clearUserAnnotations();
     state.hintSquares = null;
 
     let lastStep = null;
@@ -1076,6 +1158,7 @@
     clearTimers();
     state.mode = 'play';
     state.arrows = [];
+    clearUserAnnotations();
     state.hintSquares = null;
     state.selectedSq = null;
     state.legalTargets = [];
@@ -1173,6 +1256,7 @@
 
       state.lastMove = { from: rec.fromSq, to: rec.toSq };
       state.arrows = [[rec.fromSq, rec.toSq, 'red']];
+      clearUserAnnotations();
       playMoveSound(rec);
       renderBoard();
       renderMoveList();
@@ -1553,6 +1637,7 @@
     clearTimers();
     state.botThinking = false;
     state.arrows = [];
+    clearUserAnnotations();
     state.hintSquares = null;
     state.selectedSq = null;
     state.legalTargets = [];
@@ -1703,6 +1788,57 @@
       dom.btnSound.textContent = soundFX.enabled ? '🔊' : '🔇';
       state.progress.sound = soundFX.enabled;
       saveProgress();
+    });
+
+    // Lichess-style right-click square marking & arrow drawing
+    dom.boardFrame.addEventListener('contextmenu', e => {
+      e.preventDefault();
+    });
+
+    dom.chessboard.addEventListener('mousedown', e => {
+      if (e.button !== 2) return;
+      e.preventDefault();
+      const sq = getSquareFromPointer(e);
+      if (!sq) return;
+      state.drawingArrow = { from: sq, to: sq, color: getAnnotationColor(e) };
+      renderArrows();
+    });
+
+    window.addEventListener('mousemove', e => {
+      if (!state.drawingArrow) return;
+      const sq = getSquareFromPointer(e);
+      if (sq && sq !== state.drawingArrow.to) {
+        state.drawingArrow.to = sq;
+        renderArrows();
+      }
+    });
+
+    window.addEventListener('mouseup', e => {
+      if (!state.drawingArrow || e.button !== 2) return;
+      const { from, color } = state.drawingArrow;
+      const to = getSquareFromPointer(e) || state.drawingArrow.to;
+      state.drawingArrow = null;
+
+      if (from && to) {
+        if (from === to) {
+          const idx = state.userCircles.findIndex(c => c.sq === from);
+          if (idx >= 0) {
+            if (state.userCircles[idx].color === color) state.userCircles.splice(idx, 1);
+            else state.userCircles[idx].color = color;
+          } else {
+            state.userCircles.push({ sq: from, color });
+          }
+        } else {
+          const idx = state.userArrows.findIndex(a => a[0] === from && a[1] === to);
+          if (idx >= 0) {
+            if (state.userArrows[idx][2] === color) state.userArrows.splice(idx, 1);
+            else state.userArrows[idx][2] = color;
+          } else {
+            state.userArrows.push([from, to, color]);
+          }
+        }
+      }
+      renderArrows();
     });
 
     // Keyboard shortcuts (Left/Right in Watch mode)
