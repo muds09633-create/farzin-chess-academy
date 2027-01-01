@@ -415,7 +415,7 @@
 
   // ==================== CATALOG RENDERING ====================
   function renderCatalog() {
-    const meta = CATEGORY_META[state.category];
+    const meta = CATEGORY_META[state.category] || { title: '♟️ آموزش شطرنج', sub: '' };
     dom.catalogHeading.textContent = meta.title;
     dom.catalogSubtitle.textContent = meta.sub;
     if (dom.dailyBanner) {
@@ -2493,6 +2493,16 @@
         if (state.mode === 'pvp') {
           leavePvpRoom(true);
         }
+        // Reset active filters when switching category so lessons/daily puzzles always show up cleanly
+        state.sideFilter = 'all';
+        state.diffFilter = 'all';
+        state.search = '';
+        if (dom.lessonSearch) dom.lessonSearch.value = '';
+        if (dom.diffFilter) dom.diffFilter.value = 'all';
+        dom.sideFilters.querySelectorAll('.filter-pill').forEach(b => {
+          b.classList.toggle('active', b.dataset.side === 'all');
+        });
+
         state.category = nextCat;
         dom.categoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t === tab));
         renderCatalog();
