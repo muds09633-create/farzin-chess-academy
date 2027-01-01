@@ -27,22 +27,27 @@
       <button class="cat-tab active" data-cat="openings">
         <span class="cat-icon">♟️</span>
         <span>اوپنینگ‌ها</span>
-        <span class="cat-count" id="count-openings">0/10</span>
+        <span class="cat-count" id="count-openings">0/16</span>
       </button>
       <button class="cat-tab" data-cat="middlegame">
         <span class="cat-icon">⚔️</span>
         <span>میدل‌گیم‌ها</span>
-        <span class="cat-count" id="count-middlegame">0/8</span>
+        <span class="cat-count" id="count-middlegame">0/14</span>
       </button>
       <button class="cat-tab" data-cat="endgame">
         <span class="cat-icon">👑</span>
         <span>پایان‌بازی‌ها</span>
-        <span class="cat-count" id="count-endgame">0/8</span>
+        <span class="cat-count" id="count-endgame">0/14</span>
       </button>
       <button class="cat-tab trap-tab" data-cat="traps">
         <span class="cat-icon">🪤</span>
         <span>تله‌ها</span>
         <span class="cat-count" id="count-traps">0/18</span>
+      </button>
+      <button class="cat-tab daily-tab" data-cat="daily">
+        <span class="cat-icon">🧩</span>
+        <span>مسئله روز</span>
+        <span class="cat-count daily-streak-pill" id="count-daily">🔥 0</span>
       </button>
       <button class="cat-tab pvp-tab" data-cat="pvp">
         <span class="cat-icon">👥</span>
@@ -86,6 +91,18 @@
       </div>
 
       <div id="catalog-content" class="catalog-content">
+        <!-- Daily Puzzle Hero Banner (only shown in Daily tab) -->
+        <div id="daily-banner" class="daily-banner hidden">
+          <div class="daily-banner-top">
+            <span class="daily-date" id="daily-date-label">📅 امروز</span>
+            <span class="daily-streak-badge" id="daily-streak-badge">🔥 ۰ روز متوالی</span>
+          </div>
+          <div class="daily-status-row">
+            <span id="daily-status-text">🎯 مسئله امروز منتظر حل شدنه! (+30 XP ویژه)</span>
+            <button type="button" class="daily-jump-btn" id="btn-jump-today">مسئله امروز</button>
+          </div>
+        </div>
+
         <div class="filter-bar">
           <div class="side-filters" id="side-filters">
             <button class="filter-pill active" data-side="all">همه</button>
@@ -434,6 +451,7 @@
   <script src="js/curriculum-traps.js"></script>
   <script src="js/curriculum-middlegame.js"></script>
   <script src="js/curriculum-endgame.js"></script>
+  <script src="js/daily-puzzles.js"></script>
   <script src="js/multiplayer.js"></script>
   <script src="js/app.js"></script>
 </body>

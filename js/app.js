@@ -14,7 +14,8 @@
     ...(CA.CURRICULUM_OPENINGS || []),
     ...(CA.CURRICULUM_MIDDLEGAME || []),
     ...(CA.CURRICULUM_ENDGAME || []),
-    ...(CA.CURRICULUM_TRAPS || [])
+    ...(CA.CURRICULUM_TRAPS || []),
+    ...(CA.DAILY_PUZZLES || [])
   ];
 
   const CATEGORY_META = {
@@ -22,6 +23,7 @@
     middlegame: { title: '⚔️ میدل‌گیم‌ها و تاکتیک‌ها', sub: 'طرح‌های حمله، قربانی و ضدحمله' },
     endgame:    { title: '👑 پایان‌بازی‌های کلیدی', sub: 'مات‌ها، اپوزیسیون و پایان‌بازی رخ' },
     traps:      { title: '🪤 تله‌های شطرنجی', sub: 'تله‌های ویرانگر سفید و سیاه' },
+    daily:      { title: '🧩 مسئله روزانه شطرنج', sub: 'هر روز یک چالش تاکتیکی تازه!' },
     pvp:        { title: '👥 مسابقه زنده دو نفره', sub: 'گوشی و کامپیوتر (۱ به ۱)' }
   };
 
@@ -103,6 +105,11 @@
     diffFilter: $('difficulty-filter'),
     lessonList: $('lesson-list'),
     catalogContent: $('catalog-content'),
+    dailyBanner: $('daily-banner'),
+    dailyDateLabel: $('daily-date-label'),
+    dailyStreakBadge: $('daily-streak-badge'),
+    dailyStatusText: $('daily-status-text'),
+    btnJumpToday: $('btn-jump-today'),
 
     pvpPanel: $('pvp-panel'),
     pvpLobby: $('pvp-lobby'),
@@ -355,6 +362,55 @@
       const el = $('count-' + cat);
       if (el) el.textContent = `${done}/${list.length}`;
     }
+
+    // Daily Puzzle streak pill & banner
+    const dailyEl = $('count-daily');
+    const streak = state.progress.dailyStreak || { count: 0, lastDate: '' };
+    const todayKey = getTodayDateKey();
+    const solvedToday = streak.lastDate === todayKey;
+    if (dailyEl) {
+      dailyEl.textContent = solvedToday ? `✓ 🔥 ${streak.count}` : `🔥 ${streak.count}`;
+    }
+    if (dom.dailyDateLabel) {
+      try {
+        dom.dailyDateLabel.textContent = '📅 ' + new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(new Date());
+      } catch (_) {
+        dom.dailyDateLabel.textContent = '📅 ' + todayKey;
+      }
+    }
+    if (dom.dailyStreakBadge) {
+      dom.dailyStreakBadge.textContent = `🔥 ${streak.count} روز متوالی`;
+    }
+    if (dom.dailyStatusText) {
+      dom.dailyStatusText.textContent = solvedToday
+        ? '✅ مسئله امروز حل شد! می‌تونی مسائل آرشیو رو هم تمرین کنی!'
+        : '🎯 مسئله امروز منتظر حل شدنه! (+30 XP جایزه استریک)';
+    }
+  }
+
+  function getTodayDateKey() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function getYesterdayDateKey() {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function getTodayDailyPuzzle() {
+    const list = CA.DAILY_PUZZLES || [];
+    if (list.length === 0) return null;
+    const now = new Date();
+    const dayNum = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+    return list[Math.abs(dayNum) % list.length];
   }
 
   // ==================== CATALOG RENDERING ====================
@@ -362,8 +418,12 @@
     const meta = CATEGORY_META[state.category];
     dom.catalogHeading.textContent = meta.title;
     dom.catalogSubtitle.textContent = meta.sub;
+    if (dom.dailyBanner) {
+      dom.dailyBanner.classList.toggle('hidden', state.category !== 'daily');
+    }
 
     const q = state.search.trim().toLowerCase();
+    const todayPuzzle = getTodayDailyPuzzle();
     const filtered = ALL_LESSONS.filter(l => {
       if (l.category !== state.category) return false;
       if (state.sideFilter !== 'all' && l.side !== state.sideFilter) return false;
@@ -375,6 +435,11 @@
       return true;
     });
 
+    // Pin today's featured daily puzzle at the top in Daily tab
+    if (state.category === 'daily' && todayPuzzle) {
+      filtered.sort((a, b) => (a.id === todayPuzzle.id ? -1 : b.id === todayPuzzle.id ? 1 : 0));
+    }
+
     if (filtered.length === 0) {
       dom.lessonList.innerHTML = `<div class="empty-moves" style="padding:28px 10px">درسی با این فیلتر پیدا نشد! فیلترها را تغییر بده.</div>`;
       return;
@@ -385,16 +450,21 @@
       const stars = done ? '⭐'.repeat(done.stars) + '☆'.repeat(3 - done.stars) : `+${l.xp} XP`;
       const activeCls = state.lesson && state.lesson.id === l.id ? 'active' : '';
       const doneCls = done ? 'completed' : '';
+      const isToday = state.category === 'daily' && todayPuzzle && l.id === todayPuzzle.id;
+      const todayCls = isToday ? 'today-puzzle' : '';
       const sideLabel = l.side === 'w' ? '♔ سفید' : '♚ سیاه';
+      const badgeHtml = isToday
+        ? `<span class="today-pill">⭐ مسئله امروز</span>`
+        : `<span class="lc-badge">${l.badge}</span>`;
       return `
-        <button class="lesson-card ${activeCls} ${doneCls}" data-id="${l.id}">
+        <button class="lesson-card ${activeCls} ${doneCls} ${todayCls}" data-id="${l.id}">
           <div class="lc-top">
             <span class="lc-side ${l.side}">${sideLabel}</span>
             <span class="lc-stars">${stars}</span>
           </div>
           <div class="lc-title">${l.title}</div>
           <div class="lc-sub">
-            <span class="lc-badge">${l.badge}</span>
+            ${badgeHtml}
             <span class="lc-diff ${l.difficulty}">${DIFF_LABELS[l.difficulty]}</span>
           </div>
         </button>`;
@@ -1132,6 +1202,22 @@
     } else if (stars > prev.stars) {
       state.progress.completed[lesson.id] = { stars };
     }
+
+    // Award Daily Streak bonus if today's Daily Puzzle was just solved!
+    let streakBonusMsg = '';
+    const todayPuzzle = getTodayDailyPuzzle();
+    if (lesson.category === 'daily' && todayPuzzle && lesson.id === todayPuzzle.id) {
+      const todayKey = getTodayDateKey();
+      const yestKey = getYesterdayDateKey();
+      const curStreak = state.progress.dailyStreak || { count: 0, lastDate: '' };
+      if (curStreak.lastDate !== todayKey) {
+        const nextCount = curStreak.lastDate === yestKey ? curStreak.count + 1 : 1;
+        state.progress.dailyStreak = { count: nextCount, lastDate: todayKey };
+        state.progress.xp += 30;
+        streakBonusMsg = ` 🔥 استریک روزانه: ${nextCount} روز (+30 XP جایزه!)`;
+      }
+    }
+
     saveProgress();
     updateStatsUI();
     renderCatalog();
@@ -1140,7 +1226,7 @@
     launchConfetti();
 
     const status = state.game.gameStatus();
-    dom.ctaTitle.textContent = `تبریک! «${lesson.title}» کامل شد! (${'⭐'.repeat(stars)})`;
+    dom.ctaTitle.textContent = `تبریک! «${lesson.title}» کامل شد! (${'⭐'.repeat(stars)})${streakBonusMsg}`;
     dom.ctaSub.textContent = status.over
       ? 'بازی در این درس به نتیجه رسید! می‌توانی درس بعدی را شروع کنی یا دوباره تمرین کنی.'
       : 'حالا بهترین بخش: دکمه زیر را بزن و از همین پوزیسیون بازی را با ربات ادامه بده تا کامل مسلط شوی!';
@@ -2410,10 +2496,25 @@
         state.category = nextCat;
         dom.categoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t === tab));
         renderCatalog();
-        const firstInCat = ALL_LESSONS.find(l => l.category === state.category);
-        if (firstInCat) loadLesson(firstInCat, 'practice');
+        if (nextCat === 'daily') {
+          const todayP = getTodayDailyPuzzle();
+          if (todayP) loadLesson(todayP, 'practice');
+        } else {
+          const firstInCat = ALL_LESSONS.find(l => l.category === state.category);
+          if (firstInCat) loadLesson(firstInCat, 'practice');
+        }
       });
     });
+
+    if (dom.btnJumpToday) {
+      dom.btnJumpToday.addEventListener('click', () => {
+        const todayP = getTodayDailyPuzzle();
+        if (todayP) {
+          loadLesson(todayP, 'practice');
+          showToast('📅 مسئله امروز بارگذاری شد!', 'success');
+        }
+      });
+    }
 
     // 2-Player Online PvP Controls
     dom.btnPvpCreate.addEventListener('click', createPvpRoom);
