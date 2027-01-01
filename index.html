@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>آکادمی شطرنج فرزین | آموزش عملی اوپنینگ، میدل‌گیم، پایان‌بازی و تله‌ها</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body data-board-theme="emerald">
+  <!-- Confetti Canvas for Celebrations -->
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- Top Header / Navigation -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" title="آکادمی شطرنج فرزین">♞</div>
+      <div class="brand-text">
+        <h1>آکادمی شطرنج فرزین</h1>
+        <p>آموزش عملی، هوشمند و سرگرم‌کننده با استاد فرزین</p>
+      </div>
+    </div>
+
+    <nav class="category-tabs" id="category-tabs" aria-label="بخش‌های آموزش">
+      <button class="cat-tab active" data-cat="openings">
+        <span class="cat-icon">♟️</span>
+        <span>اوپنینگ‌ها</span>
+        <span class="cat-count" id="count-openings">0/10</span>
+      </button>
+      <button class="cat-tab" data-cat="middlegame">
+        <span class="cat-icon">⚔️</span>
+        <span>میدل‌گیم‌ها</span>
+        <span class="cat-count" id="count-middlegame">0/8</span>
+      </button>
+      <button class="cat-tab" data-cat="endgame">
+        <span class="cat-icon">👑</span>
+        <span>پایان‌بازی‌ها</span>
+        <span class="cat-count" id="count-endgame">0/8</span>
+      </button>
+      <button class="cat-tab trap-tab" data-cat="traps">
+        <span class="cat-icon">🪤</span>
+        <span>تله‌ها</span>
+        <span class="cat-count" id="count-traps">0/8</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <div class="xp-pill" id="xp-pill" title="امتیاز و رتبه شطرنجی شما">
+        <div class="xp-meta">
+          <span class="rank-name" id="rank-name">سرباز کنجکاو</span>
+          <span class="xp-val" id="xp-val">0 XP</span>
+        </div>
+        <div class="xp-bar"><div class="xp-fill" id="xp-fill" style="width: 0%"></div></div>
+      </div>
+
+      <button class="icon-btn accent-btn" id="btn-random-drill" title="شروع یک چالش تصادفی!">
+        <span>🎲</span>
+        <span class="btn-label">چالش شانسی</span>
+      </button>
+
+      <div class="theme-picker" title="تغییر رنگ صفحه شطرنج">
+        <button class="theme-dot active" data-theme="emerald" style="background: linear-gradient(135deg, #ebecd0 50%, #739552 50%)" aria-label="تم زمردی"></button>
+        <button class="theme-dot" data-theme="wood" style="background: linear-gradient(135deg, #f0d9b5 50%, #b58863 50%)" aria-label="تم چوب کلاسیک"></button>
+        <button class="theme-dot" data-theme="ocean" style="background: linear-gradient(135deg, #dee3e6 50%, #5c8bb0 50%)" aria-label="تم اقیانوس"></button>
+        <button class="theme-dot" data-theme="galaxy" style="background: linear-gradient(135deg, #e8e4f3 50%, #7c5ba6 50%)" aria-label="تم کهکشان"></button>
+      </div>
+
+      <button class="icon-btn" id="btn-sound" title="قطع/وصل صدا" aria-label="صدا">🔊</button>
+    </div>
+  </header>
+
+  <!-- Main 3-Column Studio Workspace -->
+  <main class="workspace">
+    <!-- Column 1 (Right in RTL): Lesson Catalog -->
+    <aside class="panel catalog-panel">
+      <div class="panel-header">
+        <h2 id="catalog-heading">♟️ اوپنینگ‌ها و دفاع‌ها</h2>
+        <span class="total-badge" id="catalog-subtitle">سفید و سیاه</span>
+      </div>
+
+      <div class="filter-bar">
+        <div class="side-filters" id="side-filters">
+          <button class="filter-pill active" data-side="all">همه</button>
+          <button class="filter-pill" data-side="w">♔ سفید</button>
+          <button class="filter-pill" data-side="b">♚ سیاه</button>
+        </div>
+        <div class="search-row">
+          <input type="search" id="lesson-search" placeholder="جستجوی نام اوپنینگ، تله یا تکنیک..." autocomplete="off" />
+          <select id="difficulty-filter" aria-label="فیلتر سطح">
+            <option value="all">همه سطوح</option>
+            <option value="beginner">مبتدی</option>
+            <option value="intermediate">متوسط</option>
+            <option value="advanced">پیشرفته</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="lesson-list" id="lesson-list">
+        <!-- Populated dynamically -->
+      </div>
+    </aside>
+
+    <!-- Column 2 (Center): Interactive Chessboard Arena -->
+    <section class="arena">
+      <!-- Mode Switcher Bar -->
+      <div class="mode-bar">
+        <div class="mode-tabs" id="mode-tabs">
+          <button class="mode-btn active" data-mode="practice">
+            <span>🎓</span> آموزش عملی
+          </button>
+          <button class="mode-btn" data-mode="watch">
+            <span>👀</span> نمایش و مرور
+          </button>
+          <button class="mode-btn bot-mode-btn" data-mode="play">
+            <span>🤖</span> ادامه بازی با ربات
+          </button>
+        </div>
+
+        <div class="bot-level-wrap hidden" id="bot-level-wrap">
+          <label for="bot-level">سطح ربات:</label>
+          <select id="bot-level">
+            <option value="1">شاگرد (آسان)</option>
+            <option value="2" selected>باشگاهی (متوسط)</option>
+            <option value="3">استاد (چالشی)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Board + Eval Bar + Player Bars -->
+      <div class="board-stage">
+        <div class="eval-bar-wrap" title="ارزیابی لحظه‌ای پوزیسیون">
+          <div class="eval-bar">
+            <div class="eval-white" id="eval-white" style="height: 50%"></div>
+          </div>
+          <span class="eval-score" id="eval-score">0.0</span>
+        </div>
+
+        <div class="board-column">
+          <!-- Opponent Info Bar -->
+          <div class="player-bar top-player">
+            <div class="player-identity">
+              <span class="player-avatar" id="top-avatar">♚</span>
+              <div>
+                <div class="player-name" id="top-name">حریف (سیاه)</div>
+                <div class="captured-row" id="top-captured"></div>
+              </div>
+            </div>
+            <div class="turn-indicator" id="top-turn"></div>
+          </div>
+
+          <!-- Interactive 8x8 Chessboard -->
+          <div class="board-frame" id="board-frame">
+            <div class="chessboard" id="chessboard" role="grid" aria-label="صفحه شطرنج تعاملی">
+              <!-- 64 squares rendered by JS -->
+            </div>
+            <svg class="board-arrows" id="board-arrows" viewBox="0 0 800 800" aria-hidden="true">
+              <defs>
+                <marker id="arrow-green" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+                  <path d="M0,0.4 L3.5,2 L0,3.6 Z" fill="rgba(16, 185, 129, 0.92)" />
+                </marker>
+                <marker id="arrow-amber" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+                  <path d="M0,0.4 L3.5,2 L0,3.6 Z" fill="rgba(245, 158, 11, 0.92)" />
+                </marker>
+                <marker id="arrow-red" markerWidth="4" markerHeight="4" refX="2.5" refY="2" orient="auto">
+                  <path d="M0,0.4 L3.5,2 L0,3.6 Z" fill="rgba(244, 63, 94, 0.9)" />
+                </marker>
+              </defs>
+              <g id="arrow-layer"></g>
+            </svg>
+
+            <!-- Pawn Promotion Modal -->
+            <div class="promo-overlay hidden" id="promo-overlay">
+              <div class="promo-card">
+                <p>مهره ترفیع را انتخاب کن:</p>
+                <div class="promo-choices" id="promo-choices"></div>
+              </div>
+            </div>
+
+            <!-- Floating Toast Banner on Board -->
+            <div class="board-toast hidden" id="board-toast"></div>
+          </div>
+
+          <!-- User Info Bar -->
+          <div class="player-bar bottom-player">
+            <div class="player-identity">
+              <span class="player-avatar" id="bottom-avatar">♔</span>
+              <div>
+                <div class="player-name" id="bottom-name">شما (سفید)</div>
+                <div class="captured-row" id="bottom-captured"></div>
+              </div>
+            </div>
+            <div class="turn-indicator" id="bottom-turn">نوبت شما</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Board Action Controls -->
+      <div class="board-controls" id="board-controls">
+        <button class="ctrl-btn primary-soft" id="btn-hint" title="دریافت راهنمایی و فلش از استاد فرزین">
+          <span>💡</span> راهنمایی
+        </button>
+        <button class="ctrl-btn" id="btn-solution" title="انجام حرکت درست توسط استاد">
+          <span>👁️</span> نمایش حرکت
+        </button>
+        <button class="ctrl-btn hidden" id="btn-autoplay" title="پخش خودکار تمام حرکت‌ها">
+          <span>▶️</span> پخش خودکار
+        </button>
+        <button class="ctrl-btn hidden" id="btn-step-prev" title="حرکت قبل">
+          <span>⏭️</span> قبلی
+        </button>
+        <button class="ctrl-btn hidden" id="btn-step-next" title="حرکت بعد">
+          <span>⏮️</span> بعدی
+        </button>
+        <button class="ctrl-btn" id="btn-undo" title="برگشتن یک حرکت به عقب">
+          <span>↩️</span> بازگشت
+        </button>
+        <button class="ctrl-btn" id="btn-reset" title="شروع مجدد این درس">
+          <span>🔄</span> شروع مجدد
+        </button>
+        <button class="ctrl-btn" id="btn-flip" title="چرخاندن صفحه شطرنج">
+          <span>🔃</span> چرخش
+        </button>
+      </div>
+    </section>
+
+    <!-- Column 3 (Left in RTL): Coach Farzin & Move Sheet -->
+    <aside class="panel coach-panel">
+      <!-- Lesson Identity Header -->
+      <div class="lesson-meta-card">
+        <div class="meta-top-row">
+          <span class="eco-tag" id="lesson-eco">C50</span>
+          <span class="side-tag" id="lesson-side-tag">♔ بازی با سفید</span>
+          <span class="diff-tag" id="lesson-diff-tag">مبتدی</span>
+        </div>
+        <h2 id="lesson-title">گشایش ایتالیایی (جوکو پیانو)</h2>
+        <div class="english-subtitle" id="lesson-english">Italian Game: Giuoco Piano</div>
+        <p class="lesson-goal" id="lesson-goal"></p>
+        <div class="progress-wrap">
+          <div class="progress-labels">
+            <span id="step-progress-text">حرکت ۰ از ۰</span>
+            <span id="stars-preview">⭐⭐⭐</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="step-progress-fill" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Coach Farzin Interactive Speech Card -->
+      <div class="coach-card" id="coach-card" data-mood="happy">
+        <div class="coach-header">
+          <div class="coach-avatar" id="coach-avatar" aria-hidden="true">
+            <!-- Expressive SVG Avatar rendered by JS -->
+          </div>
+          <div class="coach-title-block">
+            <div class="coach-name">استاد فرزین <span class="coach-online-dot"></span></div>
+            <div class="coach-role" id="coach-status">مربی هوشمند شطرنج شما</div>
+          </div>
+          <span class="move-san-pill hidden" id="move-san-pill">e4</span>
+        </div>
+
+        <div class="coach-bubble">
+          <div class="coach-badge-label" id="coach-badge-label">🎯 نوبت حرکت شماست</div>
+          <p class="coach-message" id="coach-message">
+            سلام قهرمان! آماده شروع هستی؟ حرکت اول رو روی صفحه انجام بده تا با هم قدم به قدم پیش بریم!
+          </p>
+          <div class="coach-tip hidden" id="coach-tip">
+            <span class="tip-icon">✨</span>
+            <span id="coach-tip-text"></span>
+          </div>
+        </div>
+
+        <!-- Completion / Play-Out CTA -->
+        <div class="completion-cta hidden" id="completion-cta">
+          <div class="cta-banner">
+            <span class="cta-trophy">🏆</span>
+            <div>
+              <strong id="cta-title">آفرین! این درس رو کامل یاد گرفتی!</strong>
+              <p id="cta-sub">حالا می‌تونی از همین پوزیسیون بازی رو با ربات ادامه بدی تا کاملاً دستت بیاد!</p>
+            </div>
+          </div>
+          <div class="cta-buttons">
+            <button class="cta-btn play-bot-cta" id="btn-continue-vs-bot">
+              <span>🤖</span> ادامه بازی از همین‌جا با ربات!
+            </button>
+            <button class="cta-btn next-lesson-cta" id="btn-next-lesson">
+              <span>⬅️</span> درس بعدی
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Move History Sheet -->
+      <div class="history-card">
+        <div class="history-header">
+          <h3>📜 لیست حرکت‌ها</h3>
+          <button class="mini-btn" id="btn-play-from-here" title="از همین حرکتی که هستیم بازی را با ربات ادامه بده!">
+            🤖 ادامه با ربات از اینجا
+          </button>
+        </div>
+        <div class="move-list" id="move-list">
+          <div class="empty-moves">هنوز حرکتی انجام نشده است.</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Scripts loaded sequentially (works both via HTTP server and direct file://) -->
+  <script src="js/chess-engine.js"></script>
+  <script src="js/pieces-svg.js"></script>
+  <script src="js/sound-fx.js"></script>
+  <script src="js/curriculum-openings.js"></script>
+  <script src="js/curriculum-traps.js"></script>
+  <script src="js/curriculum-middlegame.js"></script>
+  <script src="js/curriculum-endgame.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
