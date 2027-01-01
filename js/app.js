@@ -8,7 +8,7 @@
   'use strict';
 
   const CA = global.ChessAcademy;
-  const { ChessGame, getPieceSvg, soundFX, sqToIdx, idxToSq } = CA;
+  const { ChessGame, getPieceSvg, soundFX, sqToIdx, idxToSq, OnlineRoomClient, generateRoomCode } = CA;
 
   const ALL_LESSONS = [
     ...(CA.CURRICULUM_OPENINGS || []),
@@ -21,7 +21,8 @@
     openings:   { title: '♟️ اوپنینگ‌ها و دفاع‌ها', sub: 'شروع‌های سفید و دفاع‌های سیاه' },
     middlegame: { title: '⚔️ میدل‌گیم‌ها و تاکتیک‌ها', sub: 'طرح‌های حمله، قربانی و ضدحمله' },
     endgame:    { title: '👑 پایان‌بازی‌های کلیدی', sub: 'مات‌ها، اپوزیسیون و پایان‌بازی رخ' },
-    traps:      { title: '🪤 تله‌های شطرنجی', sub: 'تله‌های ویرانگر سفید و سیاه' }
+    traps:      { title: '🪤 تله‌های شطرنجی', sub: 'تله‌های ویرانگر سفید و سیاه' },
+    pvp:        { title: '👥 مسابقه زنده دو نفره', sub: 'گوشی و کامپیوتر (۱ به ۱)' }
   };
 
   const DIFF_LABELS = {
@@ -36,7 +37,7 @@
     { min: 500,  name: 'فیل استراتژیست ♝' },
     { min: 900,  name: 'فرمانده رخ‌ها ♜' },
     { min: 1400, name: 'وزیر تاکتیک‌دان ♛' },
-    { min: 2000, name: 'استادبزرگ فرزین 👑' }
+    { min: 2000, name: 'استادبزرگ محدثه 👑' }
   ];
 
   const PIECE_FA = { p: 'پیاده', n: 'اسب', b: 'فیل', r: 'رخ', q: 'وزیر', k: 'شاه' };
@@ -70,7 +71,24 @@
     autoPlayTimer: null,
     pendingTimer: null,
     pendingPromotion: null, // { from, to }
-    progress: loadProgress()
+    progress: loadProgress(),
+    pvp: {
+      client: null,
+      roomCode: null,
+      role: null, // 'host' | 'guest'
+      myColor: 'w',
+      myName: 'محدثه',
+      oppName: 'حریف',
+      connected: false,
+      opponentJoined: false,
+      over: false,
+      clockSeconds: 0,
+      wTime: 0,
+      bTime: 0,
+      clockTimer: null,
+      joinRetryTimer: null,
+      pendingRequest: null // 'draw' | 'rematch'
+    }
   };
 
   // ==================== DOM REFS ====================
@@ -84,6 +102,35 @@
     lessonSearch: $('lesson-search'),
     diffFilter: $('difficulty-filter'),
     lessonList: $('lesson-list'),
+    catalogContent: $('catalog-content'),
+
+    pvpPanel: $('pvp-panel'),
+    pvpLobby: $('pvp-lobby'),
+    pvpActive: $('pvp-active'),
+    pvpPlayerName: $('pvp-player-name'),
+    pvpHostColor: $('pvp-host-color'),
+    pvpTimeControl: $('pvp-time-control'),
+    btnPvpCreate: $('btn-pvp-create'),
+    pvpJoinCode: $('pvp-join-code'),
+    btnPvpJoin: $('btn-pvp-join'),
+    pvpStatusDot: $('pvp-status-dot'),
+    pvpStatusText: $('pvp-status-text'),
+    pvpCodeCard: $('pvp-code-card'),
+    pvpRoomCodeDisplay: $('pvp-room-code-display'),
+    btnPvpCopyCode: $('btn-pvp-copy-code'),
+    btnPvpCopyLink: $('btn-pvp-copy-link'),
+    pvpRequestBanner: $('pvp-request-banner'),
+    pvpRequestText: $('pvp-request-text'),
+    btnPvpReqAccept: $('btn-pvp-req-accept'),
+    btnPvpReqDecline: $('btn-pvp-req-decline'),
+    btnPvpDraw: $('btn-pvp-draw'),
+    btnPvpResign: $('btn-pvp-resign'),
+    btnPvpRematch: $('btn-pvp-rematch'),
+    btnPvpLeave: $('btn-pvp-leave'),
+    pvpQuickReactions: $('pvp-quick-reactions'),
+    pvpChatMessages: $('pvp-chat-messages'),
+    pvpChatForm: $('pvp-chat-form'),
+    pvpChatInput: $('pvp-chat-input'),
 
     modeTabs: $('mode-tabs'),
     botLevelWrap: $('bot-level-wrap'),
@@ -95,10 +142,12 @@
     topName: $('top-name'),
     topCaptured: $('top-captured'),
     topTurn: $('top-turn'),
+    topClock: $('top-clock'),
     bottomAvatar: $('bottom-avatar'),
     bottomName: $('bottom-name'),
     bottomCaptured: $('bottom-captured'),
     bottomTurn: $('bottom-turn'),
+    bottomClock: $('bottom-clock'),
 
     boardFrame: $('board-frame'),
     chessboard: $('chessboard'),
@@ -167,39 +216,42 @@
     } catch (_) {}
   }
 
-  // ==================== COACH FARZIN AVATAR SVG ====================
+  // ==================== GOTHAMCHESS (LEVY ROZMAN) AVATAR SVG ====================
   function renderCoachAvatar(mood = 'happy') {
     const mouths = {
-      happy:     `<path d="M22 36 Q30 42 38 36" fill="none" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>`,
-      celebrate: `<path d="M21 35 Q30 44 39 35 Z" fill="#f43f5e" stroke="#1e293b" stroke-width="1.8"/>`,
-      thinking:  `<path d="M24 37 Q30 35 36 37" fill="none" stroke="#1e293b" stroke-width="2.3" stroke-linecap="round"/>`,
-      warning:   `<path d="M23 39 Q30 34 37 39" fill="none" stroke="#1e293b" stroke-width="2.3" stroke-linecap="round"/>`
+      happy:     `<path d="M22 37 Q30 43 38 37" fill="none" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>`,
+      celebrate: `<path d="M20 35 Q30 45 40 35 Z" fill="#ef4444" stroke="#1e293b" stroke-width="1.8"/><path d="M24 36 L36 36" stroke="#fff" stroke-width="2" stroke-linecap="round"/>`,
+      thinking:  `<path d="M24 38 Q30 36 36 38" fill="none" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round"/>`,
+      warning:   `<path d="M22 40 Q30 34 38 40" fill="none" stroke="#1e293b" stroke-width="2.3" stroke-linecap="round"/>`
     };
     const brows = {
-      happy:     `<path d="M18 22 Q23 19 27 22 M33 22 Q37 19 42 22" fill="none" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>`,
-      celebrate: `<path d="M18 20 Q23 16 27 20 M33 20 Q37 16 42 20" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linecap="round"/>`,
-      thinking:  `<path d="M18 22 Q23 20 27 22 M33 20 Q37 18 42 21" fill="none" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>`,
-      warning:   `<path d="M18 20 L27 23 M42 20 L33 23" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linecap="round"/>`
+      happy:     `<path d="M18 22 Q23 19 27 21.5 M33 21.5 Q37 19 42 22" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linecap="round"/>`,
+      celebrate: `<path d="M17 20 Q23 15 27 19.5 M33 19.5 Q37 15 43 20" fill="none" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round"/>`,
+      thinking:  `<path d="M18 22 Q23 20 27 22 M33 19 Q38 17 42 20" fill="none" stroke="#1e293b" stroke-width="2.1" stroke-linecap="round"/>`,
+      warning:   `<path d="M18 19.5 L27 22.5 M42 19.5 L33 22.5" fill="none" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round"/>`
     };
-    const bg = mood === 'celebrate' ? '#fef3c7' : mood === 'warning' ? '#ffe4e6' : '#d1fae5';
+    const bg = mood === 'celebrate' ? '#fef3c7' : mood === 'warning' ? '#ffe4e6' : '#e0f2fe';
 
     dom.coachAvatar.innerHTML = `
       <svg viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
         <rect width="60" height="60" rx="14" fill="${bg}"/>
-        <!-- Suit & Collar -->
-        <path d="M10 60 C12 47 20 44 30 44 C40 44 48 47 50 60 Z" fill="#1e293b"/>
-        <path d="M26 44 L30 52 L34 44 Z" fill="#10b981"/>
+        <!-- GothamChess Dark Hoodie & Red Accent -->
+        <path d="M8 60 C10 46 19 43 30 43 C41 43 50 46 52 60 Z" fill="#0f172a"/>
+        <path d="M23 44 L30 53 L37 44" fill="none" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/>
+        <rect x="37" y="50" width="9" height="6" rx="2" fill="#ef4444"/>
+        <polygon points="40.5,51.5 40.5,54.5 43.5,53" fill="#fff"/>
         <!-- Head -->
-        <circle cx="30" cy="29" r="15" fill="#fde6c4" stroke="#1e293b" stroke-width="1.6"/>
-        <!-- Hair & Crown Accent -->
-        <path d="M15 26 C15 14 24 11 32 12 C41 13 45 18 45 26 C42 20 35 18 27 19 C21 19 18 22 15 26 Z" fill="#334155"/>
-        <!-- Glasses -->
-        <rect x="18" y="24" width="10" height="7" rx="3" fill="rgba(255,255,255,0.65)" stroke="#0f172a" stroke-width="1.8"/>
-        <rect x="32" y="24" width="10" height="7" rx="3" fill="rgba(255,255,255,0.65)" stroke="#0f172a" stroke-width="1.8"/>
-        <line x1="28" y1="27.5" x2="32" y2="27.5" stroke="#0f172a" stroke-width="1.8"/>
+        <ellipse cx="30" cy="29.5" rx="14" ry="15" fill="#fde4c8" stroke="#1e293b" stroke-width="1.5"/>
+        <!-- Levy's Textured Dark Wavy Hair -->
+        <path d="M15 26 C14 14 21 9 30 10 C39 9 46 14 45 26 C43 20 39 16 34 17 C31 14 25 14 22 17 C18 17 16 21 15 26 Z" fill="#1e293b"/>
+        <path d="M21 13 Q26 10 31 13 Q36 10 40 14" fill="none" stroke="#475569" stroke-width="1.4" stroke-linecap="round"/>
+        <!-- Iconic Rectangular Dark-Rimmed Glasses -->
+        <rect x="17.5" y="24.5" width="10.5" height="6.8" rx="2" fill="rgba(255,255,255,0.68)" stroke="#0f172a" stroke-width="2"/>
+        <rect x="32" y="24.5" width="10.5" height="6.8" rx="2" fill="rgba(255,255,255,0.68)" stroke="#0f172a" stroke-width="2"/>
+        <line x1="28" y1="27.5" x2="32" y2="27.5" stroke="#0f172a" stroke-width="2"/>
         <!-- Eyes -->
-        <circle cx="23" cy="27.5" r="1.7" fill="#0f172a"/>
-        <circle cx="37" cy="27.5" r="1.7" fill="#0f172a"/>
+        <circle cx="22.8" cy="27.9" r="1.7" fill="#0f172a"/>
+        <circle cx="37.2" cy="27.9" r="1.7" fill="#0f172a"/>
         ${brows[mood] || brows.happy}
         ${mouths[mood] || mouths.happy}
       </svg>`;
@@ -415,27 +467,37 @@
   }
 
   function updateModeUI() {
-    dom.modeTabs.querySelectorAll('.mode-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.mode === state.mode);
-    });
+    const isPvp = state.mode === 'pvp';
     const isPractice = state.mode === 'practice';
     const isWatch = state.mode === 'watch';
     const isPlay = state.mode === 'play';
 
+    dom.catalogContent.classList.toggle('hidden', isPvp);
+    dom.pvpPanel.classList.toggle('hidden', !isPvp);
+    dom.modeTabs.parentElement.classList.toggle('hidden', isPvp);
+    document.body.classList.toggle('in-pvp-lobby', isPvp && !state.pvp.opponentJoined);
+
+    dom.modeTabs.querySelectorAll('.mode-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === state.mode);
+    });
+
     dom.botLevelWrap.classList.toggle('hidden', !isPlay);
-    dom.btnHint.classList.toggle('hidden', isWatch);
+    dom.btnHint.classList.toggle('hidden', isWatch || isPvp);
     dom.btnSolution.classList.toggle('hidden', !isPractice);
     dom.btnAutoplay.classList.toggle('hidden', !isWatch);
     dom.btnStepPrev.classList.toggle('hidden', !isWatch);
     dom.btnStepNext.classList.toggle('hidden', !isWatch);
-    dom.btnUndo.classList.toggle('hidden', isWatch);
-    dom.btnPlayFromHere.classList.toggle('hidden', isPlay);
+    dom.btnUndo.classList.toggle('hidden', isWatch || isPvp);
+    dom.btnReset.classList.toggle('hidden', isPvp);
+    dom.btnPlayFromHere.classList.toggle('hidden', isPlay || isPvp);
 
-    dom.coachStatus.textContent = isPlay
-      ? 'تحلیل‌گر زنده بازی شما با ربات'
-      : isWatch
-        ? 'توضیح قدم‌به‌قدم تمام حرکت‌ها'
-        : 'مربی هوشمند شطرنج شما';
+    dom.coachStatus.textContent = isPvp
+      ? 'گزارشگر زنده مسابقه دو نفره!'
+      : isPlay
+        ? 'تحلیل‌گر زنده بازی شما با ربات'
+        : isWatch
+          ? 'توضیح قدم‌به‌قدم تمام حرکت‌ها'
+          : 'استاد بین‌المللی (IM Levy Rozman)';
   }
 
   function updateProgressUI() {
@@ -682,13 +744,17 @@
   function updatePlayerBars() {
     const bottomColor = state.orientation;
     const topColor = bottomColor === 'w' ? 'b' : 'w';
-    const userSide = state.lesson ? state.lesson.side : 'w';
+    const userSide = state.mode === 'pvp' ? state.pvp.myColor : (state.lesson ? state.lesson.side : 'w');
 
     dom.bottomAvatar.textContent = bottomColor === 'w' ? '♔' : '♚';
     dom.topAvatar.textContent = topColor === 'w' ? '♔' : '♚';
 
     const labelFor = c => {
       const colorName = c === 'w' ? 'سفید' : 'سیاه';
+      if (state.mode === 'pvp') {
+        if (c === state.pvp.myColor) return `${state.pvp.myName || 'شما'} (${colorName})`;
+        return `${state.pvp.opponentJoined ? state.pvp.oppName : 'منتظر حریف...'} (${colorName})`;
+      }
       if (c === userSide) return `شما (${colorName})`;
       return state.mode === 'play' ? `ربات حریف (${colorName})` : `حریف آموزشی (${colorName})`;
     };
@@ -788,6 +854,9 @@
     }
     if (state.mode === 'play') {
       return state.game.turn === (state.lesson ? state.lesson.side : 'w');
+    }
+    if (state.mode === 'pvp') {
+      return state.pvp.opponentJoined && !state.pvp.over && state.game.turn === state.pvp.myColor;
     }
     return false;
   }
@@ -895,6 +964,8 @@
       handlePracticeUserMove(fromSq, toSq, promo);
     } else if (state.mode === 'play') {
       handleBotPlayUserMove(fromSq, toSq, promo);
+    } else if (state.mode === 'pvp') {
+      handlePvpUserMove(fromSq, toSq, promo);
     }
   }
 
@@ -1039,7 +1110,7 @@
         nudge = `کمک کوچک استاد: به ${pieceName} در خانه ${expectedFrom} نگاه کن! ${step.prompt || ''}`;
       }
 
-      showToast('دوباره امتحان کن! استاد فرزین راهنماییت می‌کنه 💡', 'error');
+      showToast('دوباره امتحان کن! GothamChess راهنماییت می‌کنه 💡', 'error');
       setCoach({
         mood: 'warning',
         badge: '🤔 نه دقیقاً! دوباره فکر کن...',
@@ -1213,7 +1284,7 @@
 
     let feedback = `حرکت ${rec.san} را انجام دادی.`;
     let mood = 'happy';
-    let badge = '🎙️ گزارش زنده استاد فرزین';
+    let badge = '🎙️ گزارش زنده GothamChess';
 
     if (rec.inCheck) {
       feedback = `ایول! با ${rec.san} به شاه حریف کیش دادی و فشار را حفظ کردی!`;
@@ -1309,7 +1380,7 @@
           mood: 'warning',
           badge: '😅 کیش‌مات شدی!',
           message: 'اشکالی نداره، بهترین استادبزرگ‌ها هم با باختن یاد می‌گیرن! می‌توانی «↩️ بازگشت» یا «🔄 شروع مجدد» را بزنی و انتقام بگیری!',
-          tip: 'دوباره از همین پوزیسیون امتحان کن و هر جا شک داشتی از راهنمایی استاد فرزین کمک بگیر.'
+          tip: 'دوباره از همین پوزیسیون امتحان کن و هر جا شک داشتی از راهنمایی GothamChess کمک بگیر.'
         });
       }
     } else {
@@ -1601,7 +1672,7 @@
       const p = state.game.get(fromSq);
       setCoach({
         mood: 'thinking',
-        badge: '💡 راهنمایی استاد فرزین',
+        badge: '💡 راهنمایی GothamChess',
         message: `${p ? PIECE_FA[p.type] : 'مهره'} خانه ${fromSq} را به خانه ${toSq} ببر! ${step.prompt || ''}`,
         tip: 'فلش سبز روی صفحه دقیقاً مسیر حرکت درست را نشانت می‌دهد.'
       });
@@ -1617,7 +1688,7 @@
 
       setCoach({
         mood: 'thinking',
-        badge: '💡 تحلیل و دلیل پیشنهاد استاد فرزین',
+        badge: '💡 تحلیل و دلیل پیشنهاد GothamChess',
         message: explained.message,
         tip: explained.tip,
         san: explained.san || ''
@@ -1684,6 +1755,7 @@
   }
 
   function startRandomDrill() {
+    if (state.mode === 'pvp') leavePvpRoom(true);
     const unfinished = ALL_LESSONS.filter(l => !state.progress.completed[l.id]);
     const pool = unfinished.length > 0 ? unfinished : ALL_LESSONS;
     const pick = pool[Math.floor(Math.random() * pool.length)];
@@ -1691,17 +1763,737 @@
     showToast(`چالش تصادفی: ${pick.title} 🎲`, 'success');
   }
 
+  // ==================== 2-PLAYER ONLINE PVP MODE (PC & PHONE) ====================
+  function formatClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function updatePvpClocksUI() {
+    const show = state.mode === 'pvp' && state.pvp.clockSeconds > 0 && state.pvp.opponentJoined;
+    dom.topClock.classList.toggle('hidden', !show);
+    dom.bottomClock.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const bottomColor = state.orientation;
+    const topColor = bottomColor === 'w' ? 'b' : 'w';
+    const bSec = bottomColor === 'w' ? state.pvp.wTime : state.pvp.bTime;
+    const tSec = topColor === 'w' ? state.pvp.wTime : state.pvp.bTime;
+
+    dom.bottomClock.textContent = formatClock(bSec);
+    dom.topClock.textContent = formatClock(tSec);
+
+    const activeTurn = state.pvp.over ? null : state.game.turn;
+    dom.bottomClock.classList.toggle('running', activeTurn === bottomColor);
+    dom.topClock.classList.toggle('running', activeTurn === topColor);
+    dom.bottomClock.classList.toggle('low-time', bSec <= 30);
+    dom.topClock.classList.toggle('low-time', tSec <= 30);
+  }
+
+  function stopPvpClock() {
+    if (state.pvp.clockTimer) {
+      clearInterval(state.pvp.clockTimer);
+      state.pvp.clockTimer = null;
+    }
+  }
+
+  function startPvpClock() {
+    stopPvpClock();
+    if (state.pvp.clockSeconds <= 0 || state.pvp.over) return;
+    updatePvpClocksUI();
+    state.pvp.clockTimer = setInterval(() => {
+      if (state.mode !== 'pvp' || !state.pvp.opponentJoined || state.pvp.over) {
+        stopPvpClock();
+        return;
+      }
+      if (state.game.history.length === 0) return; // Clock starts after first move
+      if (state.game.turn === 'w') state.pvp.wTime = Math.max(0, state.pvp.wTime - 1);
+      else state.pvp.bTime = Math.max(0, state.pvp.bTime - 1);
+      updatePvpClocksUI();
+
+      if (state.pvp.wTime <= 0 || state.pvp.bTime <= 0) {
+        const winner = state.pvp.wTime <= 0 ? 'b' : 'w';
+        finishPvpMatch(winner, 'timeout');
+      }
+    }, 1000);
+  }
+
+  function setPvpStatus(kind, text) {
+    dom.pvpStatusDot.className = 'pvp-dot ' + kind;
+    dom.pvpStatusText.textContent = text;
+  }
+
+  function appendPvpChat(kind, text, sender = '') {
+    const div = document.createElement('div');
+    if (kind === 'sys') {
+      div.className = 'chat-sys';
+      div.textContent = text;
+    } else {
+      div.className = 'chat-msg ' + kind;
+      if (sender) {
+        const s = document.createElement('span');
+        s.className = 'chat-sender';
+        s.textContent = sender;
+        div.appendChild(s);
+      }
+      const body = document.createElement('span');
+      body.textContent = text;
+      div.appendChild(body);
+    }
+    dom.pvpChatMessages.appendChild(div);
+    dom.pvpChatMessages.scrollTop = dom.pvpChatMessages.scrollHeight;
+  }
+
+  function enterPvpTab() {
+    clearTimers();
+    state.category = 'pvp';
+    state.mode = 'pvp';
+    dom.categoryTabs.querySelectorAll('.cat-tab').forEach(t => {
+      t.classList.toggle('active', t.dataset.cat === 'pvp');
+    });
+    dom.catalogHeading.textContent = CATEGORY_META.pvp.title;
+    dom.catalogSubtitle.textContent = CATEGORY_META.pvp.sub;
+    dom.completionCta.classList.add('hidden');
+
+    if (!state.pvp.roomCode) {
+      state.game = new ChessGame();
+      state.orientation = 'w';
+      state.lastMove = null;
+      state.arrows = [];
+      clearUserAnnotations();
+      dom.pvpLobby.classList.remove('hidden');
+      dom.pvpActive.classList.add('hidden');
+    } else {
+      dom.pvpLobby.classList.add('hidden');
+      dom.pvpActive.classList.remove('hidden');
+    }
+
+    // Update left meta card for PvP match
+    dom.lessonEco.textContent = '1v1 آنلاین';
+    dom.lessonSideTag.textContent = '📱 گوشی و 💻 کامپیوتر';
+    dom.lessonDiffTag.textContent = 'زنده';
+    dom.lessonDiffTag.className = 'diff-tag';
+    dom.lessonTitle.textContent = 'مسابقه دو نفره آکادمی محدثه';
+    dom.lessonEnglish.textContent = 'Live Cross-Device Chess Match';
+    dom.lessonGoal.textContent = 'اتاق بساز و کد ۴ رقمی یا لینک دعوت را بفرست تا همزمان روی گوشی و کامپیوتر مسابقه بدید!';
+    dom.stepProgressText.textContent = state.pvp.roomCode ? `اتاق #${state.pvp.roomCode}` : 'آماده ساخت یا ورود به اتاق';
+    dom.stepProgressFill.style.width = state.pvp.opponentJoined ? '100%' : '20%';
+    dom.starsPreview.textContent = '⚔️';
+
+    updateModeUI();
+    updatePvpClocksUI();
+    renderBoard();
+    renderMoveList();
+    updateEvalBar();
+
+    if (!state.pvp.opponentJoined) {
+      setCoach({
+        mood: 'happy',
+        badge: '🎙️ GothamChess — میزبان مسابقه زنده',
+        message: 'سلام! لِوی هستم (GothamChess)! آماده یک دوئل واقعی با برادرت یا دوستت هستی؟ یک اتاق بساز، کد ۴ رقمی یا لینک را بفرست تا من هم گزارش زنده بازی‌تون رو بدم!',
+        tip: 'هیچ نیازی به نصب برنامه یا ثبت‌نام نیست؛ روی گوشی فقط لینک را باز کند یا کد ۴ رقمی را بزند!'
+      });
+    }
+  }
+
+  function ensurePvpClient() {
+    if (state.pvp.client) state.pvp.client.disconnect(true);
+    state.pvp.client = new OnlineRoomClient({
+      onStatus: status => {
+        if (status === 'connecting') {
+          setPvpStatus('waiting', 'در حال اتصال به سرور آنلاین...');
+        } else if (status === 'reconnecting') {
+          state.pvp.connected = false;
+          setPvpStatus('waiting', 'در حال اتصال مجدد...');
+        } else if (status === 'error') {
+          state.pvp.connected = false;
+          setPvpStatus('error', 'اتصال برقرار نشد — اینترنت را چک کن و دوباره امتحان کن');
+        } else if (status === 'connected') {
+          state.pvp.connected = true;
+          if (state.pvp.role === 'host') {
+            if (state.pvp.opponentJoined) {
+              setPvpStatus('online', `متصل — بازی با ${state.pvp.oppName}`);
+            } else {
+              setPvpStatus('waiting', `اتاق ${state.pvp.roomCode} آماده است! منتظر ورود حریف...`);
+            }
+          } else {
+            setPvpStatus('waiting', `متصل به اتاق ${state.pvp.roomCode} — در حال هماهنگی با میزبان...`);
+            sendGuestJoinHandshake();
+          }
+        }
+      },
+      onMessage: msg => handlePvpMessage(msg)
+    });
+  }
+
+  function sendGuestJoinHandshake() {
+    clearInterval(state.pvp.joinRetryTimer);
+    let tries = 0;
+    const sendNow = () => {
+      if (!state.pvp.client || state.pvp.opponentJoined || state.mode !== 'pvp') {
+        clearInterval(state.pvp.joinRetryTimer);
+        return;
+      }
+      state.pvp.client.send({ type: 'join', name: state.pvp.myName });
+      tries++;
+      if (tries >= 8) clearInterval(state.pvp.joinRetryTimer);
+    };
+    sendNow();
+    state.pvp.joinRetryTimer = setInterval(sendNow, 1800);
+  }
+
+  function createPvpRoom() {
+    const code = generateRoomCode();
+    const myName = (dom.pvpPlayerName.value || '').trim() || 'محدثه';
+    let color = dom.pvpHostColor.value;
+    if (color === 'r') color = Math.random() < 0.5 ? 'w' : 'b';
+    const clockSec = parseInt(dom.pvpTimeControl.value, 10) || 0;
+
+    stopPvpClock();
+    clearInterval(state.pvp.joinRetryTimer);
+
+    state.game = new ChessGame();
+    state.lastMove = null;
+    state.arrows = [];
+    clearUserAnnotations();
+
+    state.pvp.roomCode = code;
+    state.pvp.role = 'host';
+    state.pvp.myColor = color;
+    state.pvp.myName = myName;
+    state.pvp.oppName = 'حریف';
+    state.pvp.opponentJoined = false;
+    state.pvp.over = false;
+    state.pvp.clockSeconds = clockSec;
+    state.pvp.wTime = clockSec;
+    state.pvp.bTime = clockSec;
+    state.pvp.pendingRequest = null;
+    state.orientation = color;
+
+    dom.pvpLobby.classList.add('hidden');
+    dom.pvpActive.classList.remove('hidden');
+    dom.pvpRoomCodeDisplay.textContent = code;
+    dom.pvpCodeCard.classList.remove('hidden');
+    dom.pvpRequestBanner.classList.add('hidden');
+    dom.btnPvpRematch.classList.add('hidden');
+    dom.pvpChatMessages.innerHTML = '';
+    appendPvpChat('sys', `اتاق #${code} ساخته شد! کد یا لینک را برای حریف بفرست.`);
+    dom.stepProgressText.textContent = `اتاق #${code}`;
+
+    ensurePvpClient();
+    state.pvp.client.connect(code);
+
+    updateModeUI();
+    updatePvpClocksUI();
+    renderBoard();
+    renderMoveList();
+    updateEvalBar();
+
+    setCoach({
+      mood: 'thinking',
+      badge: `📡 اتاق #${code} ساخته شد!`,
+      message: `کد ${code} را به برادرت بده یا روی «کپی لینک دعوت» بزن و براش بفرست تا روی گوشیش باز کنه! به محض ورودش، بازی خودکار شروع میشه!`,
+      tip: 'رنگ مهره تو: ' + (color === 'w' ? 'سفید ♔ (شروع‌کننده بازی)' : 'سیاه ♚')
+    });
+  }
+
+  function joinPvpRoom(rawCode) {
+    const code = String(rawCode || dom.pvpJoinCode.value || '').replace(/\s+/g, '').toUpperCase();
+    if (code.length < 3) {
+      showToast('کد ۴ رقمی اتاق را درست وارد کن!', 'error');
+      return;
+    }
+    const myName = (dom.pvpPlayerName.value || '').trim() || 'حریف';
+
+    stopPvpClock();
+    clearInterval(state.pvp.joinRetryTimer);
+
+    state.game = new ChessGame();
+    state.lastMove = null;
+    state.arrows = [];
+    clearUserAnnotations();
+
+    state.pvp.roomCode = code;
+    state.pvp.role = 'guest';
+    state.pvp.myColor = 'b';
+    state.pvp.myName = myName;
+    state.pvp.oppName = 'میزبان';
+    state.pvp.opponentJoined = false;
+    state.pvp.over = false;
+    state.pvp.clockSeconds = 0;
+    state.pvp.wTime = 0;
+    state.pvp.bTime = 0;
+    state.pvp.pendingRequest = null;
+
+    dom.pvpLobby.classList.add('hidden');
+    dom.pvpActive.classList.remove('hidden');
+    dom.pvpRoomCodeDisplay.textContent = code;
+    dom.pvpCodeCard.classList.add('hidden');
+    dom.pvpRequestBanner.classList.add('hidden');
+    dom.btnPvpRematch.classList.add('hidden');
+    dom.pvpChatMessages.innerHTML = '';
+    appendPvpChat('sys', `در حال اتصال به اتاق #${code}...`);
+    dom.stepProgressText.textContent = `اتاق #${code}`;
+
+    ensurePvpClient();
+    state.pvp.client.connect(code);
+
+    updateModeUI();
+    renderBoard();
+    renderMoveList();
+  }
+
+  function leavePvpRoom(silent = false) {
+    stopPvpClock();
+    clearInterval(state.pvp.joinRetryTimer);
+    if (state.pvp.client) {
+      if (!silent && state.pvp.connected) {
+        state.pvp.client.send({ type: 'leave', name: state.pvp.myName });
+      }
+      state.pvp.client.disconnect(true);
+      state.pvp.client = null;
+    }
+    state.pvp.roomCode = null;
+    state.pvp.role = null;
+    state.pvp.connected = false;
+    state.pvp.opponentJoined = false;
+    state.pvp.over = false;
+    state.pvp.clockSeconds = 0;
+    state.pvp.pendingRequest = null;
+
+    dom.pvpLobby.classList.remove('hidden');
+    dom.pvpActive.classList.add('hidden');
+    dom.pvpRequestBanner.classList.add('hidden');
+    dom.topClock.classList.add('hidden');
+    dom.bottomClock.classList.add('hidden');
+    document.body.classList.toggle('in-pvp-lobby', state.mode === 'pvp');
+
+    // Clean ?room param from URL if present
+    if (window.location.search.includes('room=')) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch (_) {}
+    }
+
+    if (!silent && state.mode === 'pvp') {
+      enterPvpTab();
+      showToast('از اتاق بازی خارج شدی.');
+    }
+  }
+
+  function sendHostSync() {
+    if (!state.pvp.client || state.pvp.role !== 'host') return;
+    state.pvp.client.send({
+      type: 'sync',
+      fen: state.game.fen(),
+      moves: state.game.history.map(h => h.uci),
+      hostName: state.pvp.myName,
+      guestName: state.pvp.oppName,
+      hostColor: state.pvp.myColor,
+      clockSeconds: state.pvp.clockSeconds,
+      wTime: state.pvp.wTime,
+      bTime: state.pvp.bTime,
+      over: state.pvp.over
+    });
+  }
+
+  function gothamLiveComment(rec, actorName) {
+    if (rec.isCheckmate) return;
+    if (rec.captured === 'r') {
+      setCoach({
+        mood: 'celebrate',
+        badge: `🔥 گزارش زنده GothamChess — ${rec.san}`,
+        message: `THE ROOOOOK!! ${actorName} رخ را زد (${rec.san})!! چه بازی پرهیجانی شد!`,
+        san: rec.san
+      });
+    } else if (rec.captured === 'q') {
+      setCoach({
+        mood: 'celebrate',
+        badge: `😱 گزارش زنده GothamChess — ${rec.san}`,
+        message: `وااای!! وزیر افتاد!! ${actorName} با ${rec.san} وزیر را زد! ببینیم الان چی میشه!`,
+        san: rec.san
+      });
+    } else if (rec.inCheck) {
+      setCoach({
+        mood: 'warning',
+        badge: `⚡ کیش! — ${rec.san}`,
+        message: `کیش از ${actorName} با حرکت ${rec.san}! مراقب شاهت باش!`,
+        san: rec.san
+      });
+    } else if (rec.castle) {
+      setCoach({
+        mood: 'happy',
+        badge: `🏰 قلعه رفت! — ${rec.san}`,
+        message: `آفرین ${actorName}! شاه را با ${rec.san} به جای امن برد و بازی جدی شد!`,
+        san: rec.san
+      });
+    } else if (rec.promotion) {
+      setCoach({
+        mood: 'celebrate',
+        badge: `👑 تاج‌گذاری! — ${rec.san}`,
+        message: `بوووم! ${actorName} پیاده‌اش را وزیر کرد (${rec.san})!!`,
+        san: rec.san
+      });
+    } else if (rec.captured) {
+      setCoach({
+        mood: 'happy',
+        badge: `⚔️ تعویض مهره — ${rec.san}`,
+        message: `${actorName} با ${rec.san} یک ${PIECE_FA[rec.captured]} زد! نوبت حرکت بعدی است.`,
+        san: rec.san
+      });
+    } else {
+      const nextName = state.game.turn === state.pvp.myColor ? state.pvp.myName : state.pvp.oppName;
+      setCoach({
+        mood: 'happy',
+        badge: `🎙️ گزارش زنده GothamChess — ${rec.san}`,
+        message: `${actorName} حرکت ${rec.san} را بازی کرد. حالا نوبت ${nextName} است!`,
+        san: rec.san
+      });
+    }
+  }
+
+  function handlePvpUserMove(fromSq, toSq, promo) {
+    if (!state.pvp.opponentJoined || state.pvp.over) return;
+    if (state.game.turn !== state.pvp.myColor) return;
+
+    const rec = state.game.move(fromSq + toSq + (promo || ''));
+    if (!rec) return;
+
+    state.lastMove = { from: rec.fromSq, to: rec.toSq };
+    state.arrows = [];
+    playMoveSound(rec);
+    renderBoard();
+    renderMoveList();
+    updateEvalBar();
+    updatePvpClocksUI();
+
+    if (state.pvp.client) {
+      state.pvp.client.send({
+        type: 'move',
+        uci: rec.uci,
+        wTime: state.pvp.wTime,
+        bTime: state.pvp.bTime,
+        seq: state.game.history.length
+      });
+    }
+
+    const status = state.game.gameStatus();
+    if (status.over) {
+      finishPvpMatch(status.winner, status.reason);
+    } else {
+      gothamLiveComment(rec, state.pvp.myName);
+    }
+  }
+
+  function finishPvpMatch(winnerColor, reason) {
+    state.pvp.over = true;
+    stopPvpClock();
+    dom.btnPvpRematch.classList.remove('hidden');
+    dom.pvpRequestBanner.classList.add('hidden');
+    updatePvpClocksUI();
+    renderBoard();
+
+    const reasonFa = {
+      checkmate: 'کیش‌مات',
+      timeout: 'اتمام زمان',
+      resign: 'تسلیم حریف',
+      draw_agreed: 'توافق تساوی',
+      stalemate: 'پات (Stalemate)',
+      insufficient: 'مهره ناکافی',
+      repetition: 'تکرار سه‌باره',
+      'fifty-move': 'قانون ۵۰ حرکت'
+    }[reason] || 'پایان بازی';
+
+    if (!winnerColor) {
+      appendPvpChat('sys', `🤝 بازی مساوی شد (${reasonFa}).`);
+      setCoach({
+        mood: 'happy',
+        badge: `🤝 تساوی (${reasonFa})`,
+        message: 'عجب نبرد پایاپایی! بازی با تساوی تمام شد! روی «🔄 بازی مجدد» بزنید تا دست بعدی را با رنگ‌های برعکس شروع کنید!'
+      });
+    } else if (winnerColor === state.pvp.myColor) {
+      soundFX.victory();
+      launchConfetti();
+      state.progress.xp += 50;
+      saveProgress();
+      updateStatsUI();
+      appendPvpChat('sys', `🏆 ${state.pvp.myName} با ${reasonFa} برنده شد!`);
+      setCoach({
+        mood: 'celebrate',
+        badge: `🏆 پیروزی برای ${state.pvp.myName}! (${reasonFa}) +50 XP`,
+        message: `ایول!! ${state.pvp.myName} با ${reasonFa} برنده این مسابقه شد! لِوی (GothamChess) بهت افتخار می‌کنه! 🔥`,
+        tip: 'روی دکمه «🔄 بازی مجدد» بزن تا دست بعدی را با جابه‌جایی سفید و سیاه بازی کنید!'
+      });
+    } else {
+      soundFX.mistake();
+      appendPvpChat('sys', `👑 ${state.pvp.oppName} با ${reasonFa} برنده شد!`);
+      setCoach({
+        mood: 'warning',
+        badge: `👑 برد برای ${state.pvp.oppName} (${reasonFa})`,
+        message: `${state.pvp.oppName} این دست رو با ${reasonFa} برد! وقت انتقامه — روی «🔄 بازی مجدد» بزن!`
+      });
+    }
+  }
+
+  function startPvpRematch(swapColors = true) {
+    if (swapColors) {
+      state.pvp.myColor = state.pvp.myColor === 'w' ? 'b' : 'w';
+    }
+    state.orientation = state.pvp.myColor;
+    state.game = new ChessGame();
+    state.lastMove = null;
+    state.arrows = [];
+    clearUserAnnotations();
+    state.pvp.over = false;
+    state.pvp.pendingRequest = null;
+    state.pvp.wTime = state.pvp.clockSeconds;
+    state.pvp.bTime = state.pvp.clockSeconds;
+
+    dom.btnPvpRematch.classList.add('hidden');
+    dom.pvpRequestBanner.classList.add('hidden');
+    appendPvpChat('sys', `🔄 بازی جدید شروع شد! رنگ شما: ${state.pvp.myColor === 'w' ? 'سفید ♔' : 'سیاه ♚'}`);
+
+    startPvpClock();
+    renderBoard();
+    renderMoveList();
+    updateEvalBar();
+    soundFX.correct();
+
+    setCoach({
+      mood: 'happy',
+      badge: '🔥 دست جدید شروع شد!',
+      message: `رنگ‌ها جابه‌جا شدند! الان تو با ${state.pvp.myColor === 'w' ? 'سفید ♔' : 'سیاه ♚'} بازی می‌کنی. بریم برای یک بازی خفن دیگه!`
+    });
+  }
+
+  function handlePvpMessage(msg) {
+    if (state.mode !== 'pvp') return;
+
+    if (msg.type === 'join' && state.pvp.role === 'host') {
+      state.pvp.oppName = msg.name || 'حریف';
+      const firstJoin = !state.pvp.opponentJoined;
+      state.pvp.opponentJoined = true;
+      dom.pvpCodeCard.classList.add('hidden');
+      dom.stepProgressFill.style.width = '100%';
+      setPvpStatus('online', `🟢 بازی زنده با ${state.pvp.oppName}`);
+      updateModeUI();
+      sendHostSync();
+
+      if (firstJoin) {
+        soundFX.victory();
+        appendPvpChat('sys', `🎉 ${state.pvp.oppName} وارد اتاق شد! بازی شروع شد.`);
+        startPvpClock();
+        renderBoard();
+        setCoach({
+          mood: 'celebrate',
+          badge: `⚔️ ${state.pvp.oppName} وارد شد — شروع مسابقه!`,
+          message: `عالیه! ${state.pvp.oppName} وصل شد! تو با ${state.pvp.myColor === 'w' ? 'سفید ♔ (نوبت توست!)' : 'سیاه ♚ (منتظر حرکت اول سفید)'} بازی می‌کنی. موفق باشی!`,
+          tip: 'یادت باشه با راست‌کلیک می‌تونی برای خودت فلش بکشی!'
+        });
+      }
+    } else if (msg.type === 'sync' && state.pvp.role === 'guest') {
+      clearInterval(state.pvp.joinRetryTimer);
+      state.pvp.oppName = msg.hostName || 'میزبان';
+      state.pvp.myColor = msg.hostColor === 'w' ? 'b' : 'w';
+      state.pvp.clockSeconds = msg.clockSeconds || 0;
+      state.pvp.wTime = msg.wTime || 0;
+      state.pvp.bTime = msg.bTime || 0;
+      state.pvp.over = !!msg.over;
+      const firstJoin = !state.pvp.opponentJoined;
+      state.pvp.opponentJoined = true;
+      state.orientation = state.pvp.myColor;
+
+      // Rebuild game from start + moves so history stays synced
+      state.game = new ChessGame();
+      let lastRec = null;
+      if (Array.isArray(msg.moves) && msg.moves.length > 0) {
+        for (const uci of msg.moves) {
+          const r = state.game.move(uci);
+          if (r) lastRec = r;
+        }
+      } else if (msg.fen) {
+        state.game.loadFen(msg.fen);
+      }
+      state.lastMove = lastRec ? { from: lastRec.fromSq, to: lastRec.toSq } : null;
+      state.arrows = [];
+      clearUserAnnotations();
+
+      dom.stepProgressFill.style.width = '100%';
+      setPvpStatus('online', `🟢 بازی زنده با ${state.pvp.oppName}`);
+      updateModeUI();
+      startPvpClock();
+      renderBoard();
+      renderMoveList();
+      updateEvalBar();
+
+      if (firstJoin) {
+        soundFX.victory();
+        appendPvpChat('sys', `🎉 به اتاق ${state.pvp.oppName} وصل شدی! رنگ شما: ${state.pvp.myColor === 'w' ? 'سفید ♔' : 'سیاه ♚'}`);
+        setCoach({
+          mood: 'celebrate',
+          badge: `⚔️ وصل شدی به ${state.pvp.oppName}!`,
+          message: `خوش اومدی! لِوی هستم (GothamChess)! الان روبه‌روی ${state.pvp.oppName} نشستی و با مهره ${state.pvp.myColor === 'w' ? 'سفید ♔ (نوبت حرکت توست!)' : 'سیاه ♚'} بازی می‌کنی!`,
+          tip: 'هر حرکتی روی گوشی یا کامپیوتر انجام بدی، لحظه‌ای روی صفحه حریف ظاهر میشه!'
+        });
+      }
+    } else if (msg.type === 'move') {
+      if (state.pvp.over) return;
+      if (typeof msg.seq === 'number' && msg.seq <= state.game.history.length) return;
+      const rec = state.game.move(msg.uci);
+      if (!rec) {
+        if (state.pvp.role === 'guest' && state.pvp.client) {
+          state.pvp.client.send({ type: 'join', name: state.pvp.myName });
+        }
+        return;
+      }
+      if (typeof msg.wTime === 'number') state.pvp.wTime = msg.wTime;
+      if (typeof msg.bTime === 'number') state.pvp.bTime = msg.bTime;
+
+      state.lastMove = { from: rec.fromSq, to: rec.toSq };
+      state.arrows = [[rec.fromSq, rec.toSq, 'red']];
+      clearUserAnnotations();
+      playMoveSound(rec);
+      renderBoard();
+      renderMoveList();
+      updateEvalBar();
+      updatePvpClocksUI();
+
+      const status = state.game.gameStatus();
+      if (status.over) {
+        finishPvpMatch(status.winner, status.reason);
+      } else {
+        gothamLiveComment(rec, state.pvp.oppName);
+      }
+    } else if (msg.type === 'chat') {
+      appendPvpChat('opp', msg.text, msg.name || state.pvp.oppName);
+      showToast(`${msg.name || state.pvp.oppName}: ${msg.text}`);
+    } else if (msg.type === 'resign') {
+      finishPvpMatch(state.pvp.myColor, 'resign');
+    } else if (msg.type === 'draw_offer') {
+      state.pvp.pendingRequest = 'draw';
+      dom.pvpRequestText.textContent = `🤝 ${state.pvp.oppName} پیشنهاد تساوی داده است! قبول می‌کنی؟`;
+      dom.pvpRequestBanner.classList.remove('hidden');
+      showToast('حریف پیشنهاد تساوی داد!');
+    } else if (msg.type === 'draw_accept') {
+      finishPvpMatch(null, 'draw_agreed');
+    } else if (msg.type === 'draw_decline') {
+      showToast('حریف پیشنهاد تساوی را رد کرد — بازی ادامه دارد!', 'error');
+    } else if (msg.type === 'rematch_req') {
+      state.pvp.pendingRequest = 'rematch';
+      dom.pvpRequestText.textContent = `🔄 ${state.pvp.oppName} درخواست بازی مجدد داده! پایه هستی؟`;
+      dom.pvpRequestBanner.classList.remove('hidden');
+      showToast('درخواست بازی مجدد از حریف! 🔄', 'success');
+    } else if (msg.type === 'rematch_accept') {
+      startPvpRematch(true);
+    } else if (msg.type === 'leave') {
+      appendPvpChat('sys', `🚪 ${msg.name || state.pvp.oppName} از اتاق خارج شد.`);
+      setPvpStatus('waiting', 'حریف از اتاق خارج شد');
+      showToast('حریف از اتاق خارج شد.', 'error');
+    }
+  }
+
   // ==================== EVENT BINDINGS ====================
   function bindEvents() {
     // Category tabs
     dom.categoryTabs.querySelectorAll('.cat-tab').forEach(tab => {
       tab.addEventListener('click', () => {
-        state.category = tab.dataset.cat;
+        const nextCat = tab.dataset.cat;
+        if (nextCat === 'pvp') {
+          enterPvpTab();
+          return;
+        }
+        if (state.mode === 'pvp') {
+          leavePvpRoom(true);
+        }
+        state.category = nextCat;
         dom.categoryTabs.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t === tab));
         renderCatalog();
         const firstInCat = ALL_LESSONS.find(l => l.category === state.category);
         if (firstInCat) loadLesson(firstInCat, 'practice');
       });
+    });
+
+    // 2-Player Online PvP Controls
+    dom.btnPvpCreate.addEventListener('click', createPvpRoom);
+    dom.btnPvpJoin.addEventListener('click', () => joinPvpRoom(dom.pvpJoinCode.value));
+    dom.pvpJoinCode.addEventListener('keydown', e => {
+      if (e.key === 'Enter') joinPvpRoom(dom.pvpJoinCode.value);
+    });
+
+    dom.btnPvpCopyCode.addEventListener('click', () => {
+      if (!state.pvp.roomCode) return;
+      navigator.clipboard?.writeText(state.pvp.roomCode).catch(() => {});
+      showToast(`کد ${state.pvp.roomCode} کپی شد! 📋`, 'success');
+    });
+
+    dom.btnPvpCopyLink.addEventListener('click', () => {
+      if (!state.pvp.roomCode) return;
+      const url = `${window.location.origin}${window.location.pathname}?room=${state.pvp.roomCode}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      showToast('لینک دعوت کپی شد! بفرست برای گوشیش 🔗', 'success');
+    });
+
+    dom.btnPvpDraw.addEventListener('click', () => {
+      if (!state.pvp.opponentJoined || state.pvp.over || !state.pvp.client) return;
+      state.pvp.client.send({ type: 'draw_offer' });
+      showToast('پیشنهاد تساوی برای حریف ارسال شد 🤝');
+    });
+
+    dom.btnPvpResign.addEventListener('click', () => {
+      if (!state.pvp.opponentJoined || state.pvp.over || !state.pvp.client) return;
+      state.pvp.client.send({ type: 'resign' });
+      const oppColor = state.pvp.myColor === 'w' ? 'b' : 'w';
+      finishPvpMatch(oppColor, 'resign');
+    });
+
+    dom.btnPvpRematch.addEventListener('click', () => {
+      if (!state.pvp.client) return;
+      state.pvp.client.send({ type: 'rematch_req' });
+      showToast('درخواست بازی مجدد ارسال شد! 🔄');
+    });
+
+    dom.btnPvpReqAccept.addEventListener('click', () => {
+      const req = state.pvp.pendingRequest;
+      state.pvp.pendingRequest = null;
+      dom.pvpRequestBanner.classList.add('hidden');
+      if (!state.pvp.client) return;
+      if (req === 'draw') {
+        state.pvp.client.send({ type: 'draw_accept' });
+        finishPvpMatch(null, 'draw_agreed');
+      } else if (req === 'rematch') {
+        state.pvp.client.send({ type: 'rematch_accept' });
+        startPvpRematch(true);
+      }
+    });
+
+    dom.btnPvpReqDecline.addEventListener('click', () => {
+      const req = state.pvp.pendingRequest;
+      state.pvp.pendingRequest = null;
+      dom.pvpRequestBanner.classList.add('hidden');
+      if (req === 'draw' && state.pvp.client) {
+        state.pvp.client.send({ type: 'draw_decline' });
+      }
+    });
+
+    dom.btnPvpLeave.addEventListener('click', () => leavePvpRoom(false));
+
+    const sendPvpChatText = txt => {
+      const clean = (txt || '').trim();
+      if (!clean || !state.pvp.client) return;
+      state.pvp.client.send({ type: 'chat', text: clean, name: state.pvp.myName });
+      appendPvpChat('me', clean, state.pvp.myName);
+    };
+
+    dom.pvpQuickReactions.querySelectorAll('.react-chip').forEach(btn => {
+      btn.addEventListener('click', () => sendPvpChatText(btn.dataset.msg));
+    });
+
+    dom.pvpChatForm.addEventListener('submit', e => {
+      e.preventDefault();
+      sendPvpChatText(dom.pvpChatInput.value);
+      dom.pvpChatInput.value = '';
     });
 
     // Side filter pills
@@ -1764,6 +2556,7 @@
     dom.btnFlip.addEventListener('click', () => {
       state.orientation = state.orientation === 'w' ? 'b' : 'w';
       renderBoard();
+      updatePvpClocksUI();
     });
 
     dom.btnContinueVsBot.addEventListener('click', startBotModeFromCurrentPosition);
@@ -1865,7 +2658,13 @@
     updateStatsUI();
     renderCoachAvatar('happy');
 
-    if (ALL_LESSONS.length > 0) {
+    const params = new URLSearchParams(window.location.search);
+    const inviteRoom = params.get('room');
+    if (inviteRoom && inviteRoom.trim().length >= 3) {
+      dom.pvpPlayerName.value = 'بازیکن ۲';
+      enterPvpTab();
+      joinPvpRoom(inviteRoom.trim());
+    } else if (ALL_LESSONS.length > 0) {
       loadLesson(ALL_LESSONS[0], 'practice');
     }
   }

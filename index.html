@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>آکادمی شطرنج فرزین | آموزش عملی اوپنینگ، میدل‌گیم، پایان‌بازی و تله‌ها</title>
+  <title>آکادمی شطرنج محدثه | آموزش عملی با GothamChess + مسابقه آنلاین دو نفره</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -16,10 +16,10 @@
   <!-- Top Header / Navigation -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-logo" title="آکادمی شطرنج فرزین">♞</div>
+      <div class="brand-logo" title="آکادمی شطرنج محدثه">♛</div>
       <div class="brand-text">
-        <h1>آکادمی شطرنج فرزین</h1>
-        <p>آموزش عملی، هوشمند و سرگرم‌کننده با استاد فرزین</p>
+        <h1>آکادمی شطرنج محدثه</h1>
+        <p>آموزش عملی با GothamChess + مسابقه زنده دو نفره</p>
       </div>
     </div>
 
@@ -43,6 +43,11 @@
         <span class="cat-icon">🪤</span>
         <span>تله‌ها</span>
         <span class="cat-count" id="count-traps">0/8</span>
+      </button>
+      <button class="cat-tab pvp-tab" data-cat="pvp">
+        <span class="cat-icon">👥</span>
+        <span>مسابقه دو نفره</span>
+        <span class="cat-count pvp-live-pill">آنلاین</span>
       </button>
     </nav>
 
@@ -80,25 +85,130 @@
         <span class="total-badge" id="catalog-subtitle">سفید و سیاه</span>
       </div>
 
-      <div class="filter-bar">
-        <div class="side-filters" id="side-filters">
-          <button class="filter-pill active" data-side="all">همه</button>
-          <button class="filter-pill" data-side="w">♔ سفید</button>
-          <button class="filter-pill" data-side="b">♚ سیاه</button>
+      <div id="catalog-content" class="catalog-content">
+        <div class="filter-bar">
+          <div class="side-filters" id="side-filters">
+            <button class="filter-pill active" data-side="all">همه</button>
+            <button class="filter-pill" data-side="w">♔ سفید</button>
+            <button class="filter-pill" data-side="b">♚ سیاه</button>
+          </div>
+          <div class="search-row">
+            <input type="search" id="lesson-search" placeholder="جستجوی نام اوپنینگ، تله یا تکنیک..." autocomplete="off" />
+            <select id="difficulty-filter" aria-label="فیلتر سطح">
+              <option value="all">همه سطوح</option>
+              <option value="beginner">مبتدی</option>
+              <option value="intermediate">متوسط</option>
+              <option value="advanced">پیشرفته</option>
+            </select>
+          </div>
         </div>
-        <div class="search-row">
-          <input type="search" id="lesson-search" placeholder="جستجوی نام اوپنینگ، تله یا تکنیک..." autocomplete="off" />
-          <select id="difficulty-filter" aria-label="فیلتر سطح">
-            <option value="all">همه سطوح</option>
-            <option value="beginner">مبتدی</option>
-            <option value="intermediate">متوسط</option>
-            <option value="advanced">پیشرفته</option>
-          </select>
+
+        <div class="lesson-list" id="lesson-list">
+          <!-- Populated dynamically -->
         </div>
       </div>
 
-      <div class="lesson-list" id="lesson-list">
-        <!-- Populated dynamically -->
+      <!-- 2-Player Online PvP Panel (PC + Phone) -->
+      <div id="pvp-panel" class="pvp-panel hidden">
+        <!-- Lobby View -->
+        <div id="pvp-lobby" class="pvp-lobby">
+          <div class="pvp-intro">
+            <strong>📱💻 بازی زنده بین گوشی و کامپیوتر!</strong>
+            <p>یک اتاق بساز و کد ۴ رقمی یا لینک را برای برادرت بفرست تا مستقیم وارد همین صفحه بشه و مسابقه بدین!</p>
+          </div>
+
+          <div class="pvp-field">
+            <label for="pvp-player-name">اسم شما:</label>
+            <input type="text" id="pvp-player-name" value="محدثه" maxlength="20" placeholder="مثلاً محدثه یا داداش" />
+          </div>
+
+          <div class="pvp-box">
+            <h3>🎮 ساخت اتاق بازی جدید</h3>
+            <div class="pvp-row-2">
+              <div class="pvp-field">
+                <label for="pvp-host-color">رنگ مهره شما:</label>
+                <select id="pvp-host-color">
+                  <option value="w" selected>♔ سفید</option>
+                  <option value="b">♚ سیاه</option>
+                  <option value="r">🎲 تصادفی</option>
+                </select>
+              </div>
+              <div class="pvp-field">
+                <label for="pvp-time-control">زمان بازی:</label>
+                <select id="pvp-time-control">
+                  <option value="0" selected>♾️ بدون تایمر</option>
+                  <option value="300">⚡ ۵ دقیقه</option>
+                  <option value="600">⏱️ ۱۰ دقیقه</option>
+                  <option value="900">🕰️ ۱۵ دقیقه</option>
+                </select>
+              </div>
+            </div>
+            <button class="pvp-primary-btn" id="btn-pvp-create">✨ ساخت اتاق و دریافت کد</button>
+          </div>
+
+          <div class="pvp-divider"><span>یا ورود به اتاق دوستت</span></div>
+
+          <div class="pvp-box">
+            <h3>🚀 ورود با کد ۴ رقمی</h3>
+            <div class="pvp-join-row">
+              <input type="text" id="pvp-join-code" maxlength="6" inputmode="numeric" placeholder="کد اتاق (مثلاً 4821)" />
+              <button class="pvp-join-btn" id="btn-pvp-join">ورود</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Active Online Match View -->
+        <div id="pvp-active" class="pvp-active hidden">
+          <div class="pvp-status-bar" id="pvp-status-bar">
+            <span class="pvp-dot waiting" id="pvp-status-dot"></span>
+            <span id="pvp-status-text">در حال اتصال به سرور...</span>
+          </div>
+
+          <div class="pvp-code-card" id="pvp-code-card">
+            <div class="pvp-code-label">کد اتاق بازی (بفرست برای حریف):</div>
+            <div class="pvp-code-big" id="pvp-room-code-display">----</div>
+            <div class="pvp-share-btns">
+              <button class="pvp-mini-btn" id="btn-pvp-copy-code">📋 کپی کد</button>
+              <button class="pvp-mini-btn accent" id="btn-pvp-copy-link">🔗 کپی لینک دعوت</button>
+            </div>
+          </div>
+
+          <!-- Incoming Draw / Rematch Banner -->
+          <div class="pvp-request-banner hidden" id="pvp-request-banner">
+            <p id="pvp-request-text">حریف پیشنهاد تساوی داده!</p>
+            <div class="pvp-req-btns">
+              <button class="pvp-mini-btn accept" id="btn-pvp-req-accept">✅ قبول</button>
+              <button class="pvp-mini-btn decline" id="btn-pvp-req-decline">❌ رد</button>
+            </div>
+          </div>
+
+          <!-- Match Actions -->
+          <div class="pvp-match-actions">
+            <button class="pvp-mini-btn" id="btn-pvp-draw">🤝 تساوی</button>
+            <button class="pvp-mini-btn danger" id="btn-pvp-resign">🏳️ تسلیم</button>
+            <button class="pvp-mini-btn accent hidden" id="btn-pvp-rematch">🔄 بازی مجدد</button>
+            <button class="pvp-mini-btn" id="btn-pvp-leave">🚪 خروج</button>
+          </div>
+
+          <!-- Fun Quick Reactions & Mini-Chat -->
+          <div class="pvp-chat-box">
+            <div class="pvp-chat-title">💬 چت و کل‌کل زنده</div>
+            <div class="pvp-quick-reactions" id="pvp-quick-reactions">
+              <button type="button" class="react-chip" data-msg="🔥 چه حرکتی!">🔥 چه حرکتی!</button>
+              <button type="button" class="react-chip" data-msg="😂 تله بود!">😂 تله بود!</button>
+              <button type="button" class="react-chip" data-msg="🧠 بذار فکر کنم">🧠 فکر کنم</button>
+              <button type="button" class="react-chip" data-msg="😅 وای!">😅 وای!</button>
+              <button type="button" class="react-chip" data-msg="👏 آفرین!">👏 آفرین!</button>
+            </div>
+            <div class="pvp-chat-messages" id="pvp-chat-messages">
+              <div class="chat-sys">اتاق آماده است! از همینجا می‌توانید با هم چت کنید.</div>
+            </div>
+            <form class="pvp-chat-form" id="pvp-chat-form">
+              <input type="text" id="pvp-chat-input" placeholder="پیامی بنویس..." maxlength="80" autocomplete="off" />
+              <button type="submit">ارسال</button>
+            </form>
+          </div>
+        </div>
       </div>
     </aside>
 
@@ -147,7 +257,10 @@
                 <div class="captured-row" id="top-captured"></div>
               </div>
             </div>
-            <div class="turn-indicator" id="top-turn"></div>
+            <div class="player-right-meta">
+              <span class="player-clock hidden" id="top-clock">10:00</span>
+              <div class="turn-indicator" id="top-turn"></div>
+            </div>
           </div>
 
           <!-- Interactive 8x8 Chessboard -->
@@ -194,14 +307,17 @@
                 <div class="captured-row" id="bottom-captured"></div>
               </div>
             </div>
-            <div class="turn-indicator" id="bottom-turn">نوبت شما</div>
+            <div class="player-right-meta">
+              <span class="player-clock hidden" id="bottom-clock">10:00</span>
+              <div class="turn-indicator" id="bottom-turn">نوبت شما</div>
+            </div>
           </div>
         </div>
       </div>
 
       <!-- Board Action Controls -->
       <div class="board-controls" id="board-controls">
-        <button class="ctrl-btn primary-soft" id="btn-hint" title="دریافت راهنمایی و فلش از استاد فرزین">
+        <button class="ctrl-btn primary-soft" id="btn-hint" title="دریافت راهنمایی و فلش از GothamChess">
           <span>💡</span> راهنمایی
         </button>
         <button class="ctrl-btn" id="btn-solution" title="انجام حرکت درست توسط استاد">
@@ -251,15 +367,15 @@
         </div>
       </div>
 
-      <!-- Coach Farzin Interactive Speech Card -->
+      <!-- GothamChess Interactive Speech Card -->
       <div class="coach-card" id="coach-card" data-mood="happy">
         <div class="coach-header">
           <div class="coach-avatar" id="coach-avatar" aria-hidden="true">
-            <!-- Expressive SVG Avatar rendered by JS -->
+            <!-- Expressive GothamChess SVG Avatar rendered by JS -->
           </div>
           <div class="coach-title-block">
-            <div class="coach-name">استاد فرزین <span class="coach-online-dot"></span></div>
-            <div class="coach-role" id="coach-status">مربی هوشمند شطرنج شما</div>
+            <div class="coach-name">GothamChess <span class="gotham-yt-tag">IM Levy</span> <span class="coach-online-dot"></span></div>
+            <div class="coach-role" id="coach-status">استاد بین‌المللی و مربی شطرنج شما</div>
           </div>
           <span class="move-san-pill hidden" id="move-san-pill">e4</span>
         </div>
@@ -318,6 +434,7 @@
   <script src="js/curriculum-traps.js"></script>
   <script src="js/curriculum-middlegame.js"></script>
   <script src="js/curriculum-endgame.js"></script>
+  <script src="js/multiplayer.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
